@@ -56,7 +56,7 @@ public struct CanaryModels: Sendable {
         if force { try? FileManager.default.removeItem(at: targetDir) }
 
         logger.info("Downloading Canary models (\(precision.rawValue)) from HuggingFace...")
-        try await ModelHub.download(
+        try await DownloadUtils.downloadRepo(
             .canary1bV2, to: modelsRoot, variant: precision.rawValue, progressHandler: progressHandler)
         logger.info("Successfully downloaded Canary models")
         return targetDir
