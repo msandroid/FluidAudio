@@ -34,7 +34,7 @@ public struct CanaryModels: Sendable {
     /// Download (if needed) and load all canary models.
     public static func downloadAndLoad(
         precision: CanaryPrecision = .int4,
-        progressHandler: ProgressHandler? = nil
+        progressHandler: DownloadUtils.ProgressHandler? = nil
     ) async throws -> CanaryModels {
         let directory = try await download(precision: precision, progressHandler: progressHandler)
         return try load(from: directory, precision: precision)
@@ -44,7 +44,7 @@ public struct CanaryModels: Sendable {
     public static func download(
         precision: CanaryPrecision = .int4,
         force: Bool = false,
-        progressHandler: ProgressHandler? = nil
+        progressHandler: DownloadUtils.ProgressHandler? = nil
     ) async throws -> URL {
         let modelsRoot = modelsRootDirectory()
         let targetDir = modelsRoot.appendingPathComponent(Repo.canary1bV2.folderName, isDirectory: true)
