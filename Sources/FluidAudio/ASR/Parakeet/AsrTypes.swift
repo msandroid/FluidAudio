@@ -191,3 +191,17 @@ public enum ASRError: Error, LocalizedError {
         }
     }
 }
+
+/// Word-level timing (ported from upstream FluidAudio with the Cohere
+/// Transcribe 2.0 word timestamps, 2026-12-10).
+public struct WordTiming: Codable, Sendable {
+    public let word: String
+    public let startTime: TimeInterval
+    public let endTime: TimeInterval
+
+    public init(word: String, startTime: TimeInterval, endTime: TimeInterval) {
+        self.word = word
+        self.startTime = startTime
+        self.endTime = endTime
+    }
+}

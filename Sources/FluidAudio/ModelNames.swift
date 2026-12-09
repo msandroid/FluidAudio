@@ -50,6 +50,11 @@ public enum Repo: String, CaseIterable, Sendable {
     case multilingualG2p = "FluidInference/charsiu-g2p-byt5-coreml"
     case parakeetTdtCtc110m = "FluidInference/parakeet-tdt-ctc-110m-coreml"
     case cohereTranscribeCoreml = "FluidInference/cohere-transcribe-03-2026-coreml/q8"
+    /// Cohere Transcribe 2.0 Nano (450M, 14 languages, language detection).
+    /// Ported from upstream FluidAudio (2026-12-10). See ASR/Cohere.
+    case cohereTranscribe2NanoCoreml = "FluidInference/cohere-transcribe-2.0-nano-coreml/q8"
+    /// Cohere Transcribe 2.0. FP16 only.
+    case cohereTranscribe2Coreml = "FluidInference/cohere-transcribe-2.0-coreml/f16"
     case magpieTts = "FluidInference/magpie-tts-multilingual-357m-coreml"
     /// StyleTTS2 LibriTTS — `iteration_3/compiled/` is the only directory
     /// with `.mlmodelc` artifacts; the parent repo also ships `packages/`
@@ -135,6 +140,10 @@ public enum Repo: String, CaseIterable, Sendable {
             return "parakeet-tdt-ctc-110m-coreml"
         case .cohereTranscribeCoreml:
             return "cohere-transcribe-03-2026-coreml/q8"
+        case .cohereTranscribe2NanoCoreml:
+            return "cohere-transcribe-2.0-nano-coreml/q8"
+        case .cohereTranscribe2Coreml:
+            return "cohere-transcribe-2.0-coreml/f16"
         case .magpieTts:
             return "magpie-tts-multilingual-357m-coreml"
         case .styletts2:
@@ -171,6 +180,10 @@ public enum Repo: String, CaseIterable, Sendable {
             return "FluidInference/parakeet-tdt-ctc-110m-coreml"
         case .cohereTranscribeCoreml:
             return "FluidInference/cohere-transcribe-03-2026-coreml"
+        case .cohereTranscribe2NanoCoreml:
+            return "FluidInference/cohere-transcribe-2.0-nano-coreml"
+        case .cohereTranscribe2Coreml:
+            return "FluidInference/cohere-transcribe-2.0-coreml"
         case .styletts2:
             return "FluidInference/StyleTTS-2-coreml"
         default:
@@ -209,8 +222,10 @@ public enum Repo: String, CaseIterable, Sendable {
             return "optimized/dih2"
         case .lseendDihard3:
             return "optimized/dih3"
-        case .cohereTranscribeCoreml:
+        case .cohereTranscribeCoreml, .cohereTranscribe2NanoCoreml:
             return "q8"
+        case .cohereTranscribe2Coreml:
+            return "f16"
         case .styletts2:
             return "iteration_3/compiled"
         default:
@@ -263,6 +278,10 @@ public enum Repo: String, CaseIterable, Sendable {
             return "ls-eend/dih3"
         case .cohereTranscribeCoreml:
             return "cohere-transcribe/q8"
+        case .cohereTranscribe2NanoCoreml:
+            return "cohere-transcribe-2.0-nano/q8"
+        case .cohereTranscribe2Coreml:
+            return "cohere-transcribe-2.0/f16"
         case .magpieTts:
             return "magpie-tts"
         case .styletts2:
@@ -1098,27 +1117,79 @@ public enum ModelNames {
 
     /// Cohere Transcribe model names
     /// Encoder-decoder ASR with 14-language support (35-second window architecture).
+    /// The 03-2026, 2.0 Nano and 2.0 repos all ship these file names; the
+    /// checkpoint is told apart by `CohereAsrConfig.Model`, and the runtime
+    /// reads layer and KV-head counts from the decoder's inputs.
     ///
-    /// Two decoder variants are published:
+    /// Three decoder variants are published for 03-2026 (2.0 ships v3 only):
     ///   - `decoderCacheExternal` (v1) — FP16, dynamic `attention_mask`
     ///     (`RangeDim(1, 108)`). CPU/GPU only — dynamic shapes block ANE.
     ///   - `decoderCacheExternalV2` — FP32, fixed `attention_mask` shape
     ///     `[1, 1, 1, 108]`. ANE-resident, ~1.6× faster decoder end-to-end
-    ///     on Apple Silicon. Drop-in replacement; `CoherePipeline`
-    ///     auto-detects the variant by inspecting the `attention_mask`
-    ///     input shape.
+    ///     on Apple Silicon.
+    ///   - `decoderCacheExternalV3` — same static graph as v2 with a 256-slot
+    ///     KV cache. Default. The 108-slot cache capped dense 35 s windows at
+    ///     ~99 output tokens and silently dropped the rest (#1013).
+    ///     `CoherePipeline` reads the cache length from the loaded model's
+    ///     `k_cache_0` shape, so all three variants load with the same code.
     public enum CohereTranscribe {
         public static let encoder = "cohere_encoder"
+        /// 2.0 repos only: the encoder with two extra outputs, the block states
+        /// the word timestamp and word boundary heads read
+        /// (`word_timestamp_states`, `word_boundary_states`). Its
+        /// `hidden_states` output is identical to `cohere_encoder`'s, so the
+        /// pipeline decodes from either.
+        public static let encoderV2 = "cohere_encoder_v2"
+        /// 2.0 repos only: `cohere_encoder_v2` re-exported with the RMSNorm
+        /// squares as `x * x` and integer frame counts. The fp16 `pow(x, 2)`
+        /// returns 1.0 for small inputs on some Neural Engines (M2 Pro,
+        /// macOS 15.6) and made the earlier exports decode garbage there
+        /// (#1242). Same outputs, same weights.
+        public static let encoderV3 = "cohere_encoder_v3"
         public static let decoderCacheExternal = "cohere_decoder_cache_external"
         public static let decoderCacheExternalV2 = "cohere_decoder_cache_external_v2"
+        public static let decoderCacheExternalV3 = "cohere_decoder_cache_external_v3"
+        /// 2.0 repos only: the v3 decoder re-exported with `x * x` squares (#1242).
+        public static let decoderCacheExternalV4 = "cohere_decoder_cache_external_v4"
+        /// 2.0 repos only: the FP32 word timestamp (CTC, 80 ms) and word
+        /// boundary (10 ms) heads. See Documentation/ASR/Cohere.md, "Word timestamps".
+        public static let alignmentHead = "cohere_alignment_head"
         public static let vocab = "vocab.json"
+        /// 2.0 repos only: the upstream `alignment_tokenizer/tokenizer.json`
+        /// (BPE over casefolded text, 14,965 CTC classes with the blank last).
+        public static let alignmentTokenizer = "alignment_tokenizer.json"
 
         public static let encoderCompiledFile = encoder + ".mlmodelc"
+        public static let encoderV2CompiledFile = encoderV2 + ".mlmodelc"
+        public static let encoderV3CompiledFile = encoderV3 + ".mlmodelc"
         public static let decoderCacheExternalCompiledFile = decoderCacheExternal + ".mlmodelc"
         public static let decoderCacheExternalV2CompiledFile = decoderCacheExternalV2 + ".mlmodelc"
+        public static let decoderCacheExternalV3CompiledFile = decoderCacheExternalV3 + ".mlmodelc"
+        public static let decoderCacheExternalV4CompiledFile = decoderCacheExternalV4 + ".mlmodelc"
+        public static let alignmentHeadCompiledFile = alignmentHead + ".mlmodelc"
 
-        /// Default required set — ships the ANE-friendly v2 decoder.
+        /// Default required set — ships the 256-slot static v3 decoder.
         public static let requiredModels: Set<String> = [
+            encoderCompiledFile,
+            decoderCacheExternalV3CompiledFile,
+            vocab,
+        ]
+
+        /// Cohere Transcribe 2.0 and 2.0 Nano: the `x * x` encoder that also
+        /// returns the alignment states, the `x * x` decoder, and the word
+        /// timestamp heads with their tokenizer (#1237, #1242).
+        /// `CoherePipeline.loadModels` falls back to the earlier files when
+        /// these are absent.
+        public static let requiredModelsWithWordTimestamps: Set<String> = [
+            encoderV3CompiledFile,
+            decoderCacheExternalV4CompiledFile,
+            vocab,
+            alignmentHeadCompiledFile,
+            alignmentTokenizer,
+        ]
+
+        /// 108-slot static v2 decoder set (pre-v3).
+        public static let requiredModelsV2: Set<String> = [
             encoderCompiledFile,
             decoderCacheExternalV2CompiledFile,
             vocab,
@@ -1301,8 +1372,19 @@ public enum ModelNames {
             return ModelNames.Qwen3ASR.requiredModelsFull
         case .multilingualG2p:
             return ModelNames.MultilingualG2P.requiredModels
+        case .cohereTranscribe2NanoCoreml, .cohereTranscribe2Coreml:
+            // The 2.0 repos publish the static v3 decoder only; there is no
+            // v1/v2 variant to select. "base" skips the word timestamp files.
+            switch variant {
+            case "base": return ModelNames.CohereTranscribe.requiredModels
+            default: return ModelNames.CohereTranscribe.requiredModelsWithWordTimestamps
+            }
         case .cohereTranscribeCoreml:
-            return ModelNames.CohereTranscribe.requiredModels
+            switch variant {
+            case "v2": return ModelNames.CohereTranscribe.requiredModelsV2
+            case "v1": return ModelNames.CohereTranscribe.requiredModelsLegacy
+            default: return ModelNames.CohereTranscribe.requiredModels
+            }
         case .magpieTts:
             return ModelNames.Magpie.requiredModels
         case .styletts2:
