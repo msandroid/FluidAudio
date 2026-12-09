@@ -141,7 +141,8 @@ public enum SystemInfo {
             sysctlbyname(key, ptr.baseAddress, &size, nil, 0)
         }
         guard result == 0 else { return nil }
-        return String(cString: buffer)
+        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self)
         #else
         return nil
         #endif

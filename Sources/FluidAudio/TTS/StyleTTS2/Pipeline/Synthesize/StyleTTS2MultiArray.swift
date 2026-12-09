@@ -70,6 +70,11 @@ public enum StyleTTS2MultiArray {
             for i in 0..<n {
                 out[i] = Float(src[i])
             }
+        case .int8:
+            let src = arr.dataPointer.bindMemory(to: Int8.self, capacity: n)
+            for i in 0..<n {
+                out[i] = Float(src[i])
+            }
         @unknown default:
             for i in 0..<n {
                 out[i] = arr[i].floatValue

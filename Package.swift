@@ -26,7 +26,12 @@ let package = Package(
                 "FastClusterWrapper",
                 "MachTaskSelfWrapper",
             ],
-            path: "Sources/FluidAudio"
+            path: "Sources/FluidAudio",
+            // Canary port (ed2999a) references ModelHub, which this fork does not have.
+            // TranslateBlue does not use Canary; excluded so the module builds.
+            exclude: ["ASR/Canary/CanaryManager.swift", "ASR/Canary/CanaryModels.swift"],
+            // The pre-iOS 16.4 CBLAS interface is deprecated; opt into the new (LP64) headers.
+            swiftSettings: [.unsafeFlags(["-Xcc", "-DACCELERATE_NEW_LAPACK"])]
         ),
         .target(
             name: "FastClusterWrapper",
